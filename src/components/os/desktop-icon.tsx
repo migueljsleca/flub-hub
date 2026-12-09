@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { Lock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { IconComponent } from "./apps";
 
@@ -17,6 +18,8 @@ type Props = {
   selected: boolean;
   /** Area the icon may be dragged in. */
   bounds: { w: number; h: number };
+  /** Behind the password: shows a small lock on the icon. */
+  locked?: boolean;
   onSelect: () => void;
   onOpen: () => void;
   /** Called once when a drag ends, with the final position. */
@@ -24,7 +27,7 @@ type Props = {
 };
 
 /** A desktop icon you can click to select, double-click to open, and drag anywhere. */
-export function DesktopIcon({ label, icon: Icon, pos, selected, bounds, onSelect, onOpen, onDrop }: Props) {
+export function DesktopIcon({ label, icon: Icon, pos, selected, bounds, locked, onSelect, onOpen, onDrop }: Props) {
   const el = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ px: number; py: number; start: Point; moved: boolean; last: Point } | null>(null);
 
@@ -78,11 +81,20 @@ export function DesktopIcon({ label, icon: Icon, pos, selected, bounds, onSelect
     >
       <span
         className={cn(
-          "flex size-14 items-center justify-center border transition-colors",
+          "relative flex size-14 items-center justify-center border transition-colors",
           selected ? "border-flux-soft bg-flux-soft text-flux-ink" : "bg-card text-flux-soft group-hover:bg-secondary",
         )}
       >
         <Icon className="size-7" strokeWidth={1.75} />
+        {locked && (
+          <span
+            aria-hidden
+            data-locked
+            className="absolute -top-2 -right-2 flex size-5 items-center justify-center border bg-flux-soft text-flux-ink"
+          >
+            <Lock className="size-3" strokeWidth={2.5} />
+          </span>
+        )}
       </span>
       {/* Highlighter label, like the logo's HUB box */}
       <span
@@ -92,6 +104,7 @@ export function DesktopIcon({ label, icon: Icon, pos, selected, bounds, onSelect
         )}
       >
         {label}
+        {locked && <span className="sr-only">, locked</span>}
       </span>
     </button>
   );

@@ -2,35 +2,24 @@
 
 import Image from "next/image";
 import type { ComponentType } from "react";
-import { Clapperboard, Folder, Info, Link2, Settings2, Video } from "lucide-react";
+import dynamic from "next/dynamic";
+import { Clapperboard, ExternalLink, Folder, Info, Lock, Settings2, Video } from "lucide-react";
 import { FLUX_THEMES, FLUX_THEME_IDS } from "@/lib/flux";
 import { FERRO_PRESET_IDS, FERRO_PRESET_LABELS } from "@/lib/ferro-presets";
 import { cn } from "@/lib/utils";
 import { BadgeIcon } from "./badge-icon";
 import { CascadeFolder, type CascadeItem } from "./cascade-folder";
-import { Deck } from "@/components/deck/deck";
 import { FerrofluidIcon } from "./ferrofluid-icon";
 import { FloraMark } from "./flora-mark";
 import { FluxHubLogo } from "./flux-hub-logo";
+import { Gated, useGate, type PrivateLinkKey } from "./gate";
 import { useOs } from "./os-context";
+import { openInNewTab } from "./window";
 
 /* ------------------------------------------------------------ Links & sites */
 
-/**
- * Desktop links. Paste a URL here and double-clicking the icon opens it in a
- * new tab; while it's null the icon opens a small "no link yet" window.
- */
-export const LINKS = {
-  "flora-file": "https://app.flora.ai/join-project/46bf0eff-2591-4b2f-b48f-0f72754c67ef" as string | null,
-};
-type LinkId = keyof typeof LINKS;
-
-/** Loom videos, played inside an OS window (share links; the embed URL is derived). */
-const VIDEOS = {
-  "internal-video": "https://www.loom.com/share/03da3982c7f54a65b0ebf83c538c0f5a",
-  "external-video": "https://www.loom.com/share/28a7c5c81eb54e6d91281bd47f84a2c8",
-};
-type VideoId = keyof typeof VIDEOS;
+/** Private items: gated behind the password (src/lib/gate.ts); their links come from the server. */
+type PrivateId = "internal-video" | "external-video" | "flora-file";
 
 /** loom.com/share/ID → the bare player at loom.com/embed/ID. */
 const loomEmbed = (share: string) =>
@@ -122,7 +111,7 @@ export const FOLDERS = {
 };
 type FolderId = keyof typeof FOLDERS;
 
-export type AppId = "settings" | "about" | "presentation" | FolderId | SiteId | LinkId | VideoId;
+export type AppId = "settings" | "about" | "presentation" | FolderId | SiteId | PrivateId;
 
 export type IconComponent = ComponentType<{ className?: string; strokeWidth?: number }>;
 
@@ -141,6 +130,12 @@ export type AppDef = {
   startMaximized?: boolean;
   /** Keep the window's content at this ratio (w / h), e.g. 16 / 9 for slides. */
   aspect?: number;
+  /** Behind the password: shows a lock on the desktop and a password form until unlocked. */
+  locked?: boolean;
+  /** For private items: which unlocked link is its "Open in new tab" target. */
+  privateLink?: PrivateLinkKey;
+  /** Once unlocked, double-clicking opens `privateLink` in a new tab instead of a window. */
+  opensInTab?: boolean;
 };
 
 /* ----------------------------------------------------------- Embedded site */
@@ -159,25 +154,64 @@ function siteApp(url: string, title: string): ComponentType {
   return SiteApp;
 }
 
-/* ------------------------------------------------------------ Pending link */
+/* ----------------------------------------------------------- Private items */
 
-function pendingLinkApp(title: string, Icon: IconComponent): ComponentType {
-  function PendingLink() {
+// The deck's code loads only once it's needed (and its images only once unlocked).
+const Deck = dynamic(() => import("@/components/deck/deck").then((m) => m.Deck), {
+  ssr: false,
+  loading: () => <div className="h-full bg-black" />,
+});
+
+function PresentationApp() {
+  return (
+    <Gated what="the presentation">
+      <Deck />
+    </Gated>
+  );
+}
+
+function loomApp(key: "internalVideo" | "externalVideo", title: string): ComponentType {
+  function LoomApp() {
+    const { links } = useGate();
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-        <span className="flex size-14 items-center justify-center border text-flux-soft">
-          <Icon className="size-7" strokeWidth={1.75} />
-        </span>
-        <span className="bg-flux-soft px-1.5 py-0.5 font-heading text-xs font-bold tracking-tight text-flux-ink uppercase">
-          {title}
-        </span>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Link2 className="size-3.5" /> No link added yet
-        </p>
-      </div>
+      <Gated what={`the ${title.toLowerCase()}`}>
+        {links && (
+          <iframe
+            src={loomEmbed(links[key])}
+            title={title}
+            className="absolute inset-0 size-full border-0 bg-background"
+            allow="autoplay; clipboard-write; fullscreen; picture-in-picture"
+          />
+        )}
+      </Gated>
     );
   }
-  return PendingLink;
+  return LoomApp;
+}
+
+function FloraApp() {
+  const { links } = useGate();
+  return (
+    <Gated what="the Flora file">
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+        <span className="flex size-14 items-center justify-center border text-flux-soft">
+          <FloraMark className="size-7" />
+        </span>
+        <span className="bg-flux-soft px-1.5 py-0.5 font-heading text-xs font-bold tracking-tight text-flux-ink uppercase">
+          Flora file
+        </span>
+        {links && (
+          <button
+            type="button"
+            onClick={() => openInNewTab(links.floraFile)}
+            className="flex items-center gap-1.5 bg-flux-soft px-4 py-2 font-heading text-sm font-bold text-flux-ink uppercase"
+          >
+            Open in Flora <ExternalLink className="size-4" />
+          </button>
+        )}
+      </div>
+    </Gated>
+  );
 }
 
 /* ------------------------------------------------------------ Folder window */
@@ -193,9 +227,25 @@ function folderApp(id: FolderId): ComponentType {
 
 function SettingsApp() {
   const { theme, setTheme, ferro, setFerro } = useOs();
+  const gate = useGate();
 
   return (
     <div className="h-full space-y-6 overflow-auto p-4">
+      {gate.unlocked && (
+        <section className="flex items-center justify-between gap-3 border p-3">
+          <div className="text-sm">
+            <span className="font-bold">Private files unlocked</span>
+            <span className="block text-xs text-muted-foreground">Presentation, videos and the Flora file, in this browser.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void gate.lock()}
+            className="flex shrink-0 items-center gap-1.5 border px-3 py-1.5 text-xs font-bold uppercase hover:bg-secondary"
+          >
+            <Lock className="size-3.5" /> Lock
+          </button>
+        </section>
+      )}
       <section className="space-y-2">
         <h3 className="inline-block bg-flux-soft px-1.5 py-0.5 text-xs font-bold tracking-tight text-flux-ink">Theme</h3>
         <div className="grid grid-cols-3 gap-2">
@@ -304,7 +354,6 @@ function AboutApp() {
 /* --------------------------------------------------------------- Registry */
 
 const SITE_SIZE = { w: 1180, h: 760 };
-const LINK_SIZE = { w: 360, h: 240 };
 
 const FOLDER_SIZE = { w: 780, h: 560 };
 const VIDEO_SIZE = { w: 1040, h: 620 };
@@ -314,9 +363,10 @@ export const APPS: Record<AppId, AppDef> = {
     title: "Presentation",
     icon: Folder,
     size: { w: 1120, h: 680 },
-    Component: Deck,
+    Component: PresentationApp,
     startMaximized: true,
     aspect: 16 / 9,
+    locked: true,
   },
   designs: { title: FOLDERS.designs.title, icon: Folder, size: FOLDER_SIZE, Component: folderApp("designs"), startMaximized: true },
   settings: { title: "Settings", icon: Settings2, size: { w: 520, h: 520 }, Component: SettingsApp, maximizable: false },
@@ -337,24 +387,35 @@ export const APPS: Record<AppId, AppDef> = {
     embed: true,
     url: SITES["ferrofluid-lab"],
   },
-  "flora-file": { title: "Flora File", icon: FloraMark, size: LINK_SIZE, Component: pendingLinkApp("Flora File", FloraMark) },
+  "flora-file": {
+    title: "Flora File",
+    icon: FloraMark,
+    size: { w: 440, h: 360 },
+    Component: FloraApp,
+    maximizable: false,
+    locked: true,
+    privateLink: "floraFile",
+    opensInTab: true,
+  },
   "internal-video": {
     title: "Internal Video",
     icon: Video,
     size: VIDEO_SIZE,
-    Component: siteApp(loomEmbed(VIDEOS["internal-video"]), "Internal Video"),
+    Component: loomApp("internalVideo", "Internal Video"),
     embed: true,
-    url: VIDEOS["internal-video"],
     aspect: 16 / 9,
+    locked: true,
+    privateLink: "internalVideo",
   },
   "external-video": {
     title: "External Video",
     icon: Clapperboard,
     size: VIDEO_SIZE,
-    Component: siteApp(loomEmbed(VIDEOS["external-video"]), "External Video"),
+    Component: loomApp("externalVideo", "External Video"),
     embed: true,
-    url: VIDEOS["external-video"],
     aspect: 16 / 9,
+    locked: true,
+    privateLink: "externalVideo",
   },
 };
 
@@ -369,8 +430,3 @@ export const DESKTOP_ITEMS: AppId[] = [
   "internal-video",
   "external-video",
 ];
-
-/** A desktop link with a URL opens in a new tab instead of a window. */
-export function linkFor(id: AppId): string | null {
-  return id in LINKS ? LINKS[id as LinkId] : null;
-}

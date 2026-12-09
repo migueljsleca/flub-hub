@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FLUX_THEME_IDS, readStored, writeStored, type FluxThemeId } from "@/lib/flux";
 import { isFerroPresetId, type FerroPresetId } from "@/lib/ferro-presets";
-import { APPS, DESKTOP_ITEMS, linkFor, type AppId } from "./apps";
+import { APPS, DESKTOP_ITEMS, type AppId } from "./apps";
+import { GateProvider, useGate } from "./gate";
 import { DesktopIcon, ICON_H, ICON_W, type Point } from "./desktop-icon";
 import { OsContext, type OsContextValue } from "./os-context";
 import { FerroStage } from "./ferro-stage";
@@ -54,6 +55,15 @@ const DEFAULT_LAYOUT: Partial<Record<AppId, Point | { right: number; bottom: num
 
 
 export function Desktop() {
+  return (
+    <GateProvider>
+      <DesktopInner />
+    </GateProvider>
+  );
+}
+
+function DesktopInner() {
+  const gate = useGate();
   const [theme, setThemeState] = useState<FluxThemeId>(() => readStored(THEME_KEY, "carrot", isThemeId));
   const [ferro, setFerroState] = useState<FerroPresetId | null>(() =>
     // "liquid" was the sphere's old name
@@ -94,6 +104,13 @@ export function Desktop() {
     if (windows.length === 0) return null;
     return windows.reduce((a, b) => (b.z > a.z ? b : a)).id;
   }, [windows]);
+
+  /** A site's URL, or a private item's link once unlocked. */
+  const linkOf = (id: AppId): string | null => {
+    const app = APPS[id];
+    if (app.url) return app.url;
+    return app.privateLink && gate.links ? gate.links[app.privateLink] : null;
+  };
 
   const update = (id: AppId, patch: Partial<AppWindow>) =>
     setWindows((ws) => ws.map((w) => (w.id === id ? { ...w, ...patch } : w)));
@@ -185,9 +202,11 @@ export function Desktop() {
               selected={selectedIcon === app}
               bounds={bounds}
               onSelect={() => setSelectedIcon(app)}
+              locked={Boolean(APPS[app].locked && !gate.unlocked)}
               onOpen={() => {
-                const href = linkFor(app);
-                if (href) openInNewTab(href);
+                // An unlocked tab-only item (the Flora file) opens straight in a new tab.
+                const href = linkOf(app);
+                if (APPS[app].opensInTab && href) openInNewTab(href);
                 else openApp(app);
               }}
               onDrop={(p) => {
@@ -197,8 +216,8 @@ export function Desktop() {
               }}
             />
           );
-          const url = APPS[app].url;
-          if (!url) return icon;
+          const url = linkOf(app);
+          if (!url || APPS[app].opensInTab) return icon;
           // Sites: right-click to choose where to open
           return (
             <ContextMenu key={app}>
@@ -231,7 +250,7 @@ export function Desktop() {
               icon={app.icon}
               focused={focusedId === win.id}
               embed={app.embed}
-              url={app.url}
+              url={linkOf(win.id) ?? undefined}
               maximizable={app.maximizable}
               aspect={app.aspect}
               bounds={bounds}
