@@ -16,7 +16,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { OsWindow, fitAspect, openInNewTab, type Rect, type WindowState } from "./window";
+import { GROW_MS, OsWindow, fitAspect, openInNewTab, type Rect, type WindowState } from "./window";
 
 // Storage keys keep the old "flux-os" prefix so saved settings survive the rename.
 const THEME_KEY = "flux-os:theme";
@@ -26,7 +26,16 @@ const ICONS_KEY = "flux-os:icon-positions";
 const isThemeId = (v: unknown): v is FluxThemeId => FLUX_THEME_IDS.includes(v as FluxThemeId);
 const isFerroChoice = (v: unknown): v is FerroPresetId | null => v === null || isFerroPresetId(v);
 
-type AppWindow = WindowState & { id: AppId };
+type AppWindow = WindowState & {
+  id: AppId;
+  /** Showing the small password window instead of the app. */
+  gated?: boolean;
+  /** Mid-way through growing to full size after unlocking. */
+  growing?: boolean;
+};
+
+/** A locked item opens this small, with just the password field, until unlocked. */
+const GATED_SIZE = { w: 400, h: 142 };
 type IconPositions = Partial<Record<AppId, Point>>;
 
 const isPoint = (v: unknown): v is Point =>
@@ -120,13 +129,54 @@ function DesktopInner() {
     update(id, { z: ++zTop.current });
   };
 
-  const openApp = (id: AppId) => {
-    if (windows.some((w) => w.id === id)) return focus(id);
+  const isGated = (id: AppId) => Boolean(APPS[id].locked) && gate.unlocked !== true;
+
+  /** An app's opening window size, shrunk to fit the screen. */
+  const fullSize = (id: AppId) => {
     const { size, aspect } = APPS[id];
-    const fit = aspect
+    return aspect
       ? fitAspect(Math.min(size.w, bounds.w - 16), Math.min(size.h, bounds.h - 16), aspect)
       : { w: Math.min(size.w, bounds.w - 16), h: Math.min(size.h, bounds.h - 16) };
-    const { w, h } = fit;
+  };
+
+  // Unlocking grows every open password window into its app, from where it sits;
+  // locking again (Settings) shrinks them back.
+  const [seenUnlocked, setSeenUnlocked] = useState(gate.unlocked);
+  if (gate.unlocked !== seenUnlocked) {
+    setSeenUnlocked(gate.unlocked);
+    if (gate.unlocked !== null) {
+      const gated = !gate.unlocked;
+      setWindows((ws) =>
+        ws.map((win) => {
+          if (!APPS[win.id].locked || Boolean(win.gated) === gated) return win;
+          const { w, h } = gated ? GATED_SIZE : fullSize(win.id);
+          const cx = win.x + win.w / 2;
+          const cy = win.y + win.h / 2;
+          return {
+            ...win,
+            w,
+            h,
+            x: clampTo(Math.round(cx - w / 2), 8, bounds.w - w - 8),
+            y: clampTo(Math.round(cy - h / 2), 8, bounds.h - h - 8),
+            maximized: !gated && (APPS[win.id].startMaximized ?? false),
+            gated,
+            growing: true,
+          };
+        }),
+      );
+    }
+  }
+  const growingCount = windows.filter((w) => w.growing).length;
+  useEffect(() => {
+    if (!growingCount) return;
+    const t = setTimeout(() => setWindows((ws) => ws.map((w) => (w.growing ? { ...w, growing: false } : w))), GROW_MS);
+    return () => clearTimeout(t);
+  }, [growingCount]);
+
+  const openApp = (id: AppId) => {
+    if (windows.some((w) => w.id === id)) return focus(id);
+    const gated = isGated(id);
+    const { w, h } = gated ? GATED_SIZE : fullSize(id);
     const offset = (windows.length % 6) * 28;
     const z = ++zTop.current;
     setWindows((ws) => [
@@ -138,7 +188,8 @@ function DesktopInner() {
         x: Math.max(8, Math.round((bounds.w - w) / 2) + offset - 56),
         y: Math.max(8, Math.round((bounds.h - h) / 2) + offset - 56),
         z,
-        maximized: APPS[id].startMaximized ?? false,
+        maximized: !gated && (APPS[id].startMaximized ?? false),
+        gated,
       },
     ]);
   };
@@ -251,8 +302,10 @@ function DesktopInner() {
               focused={focusedId === win.id}
               embed={app.embed}
               url={linkOf(win.id) ?? undefined}
-              maximizable={app.maximizable}
-              aspect={app.aspect}
+              maximizable={!win.gated && app.maximizable}
+              resizable={!win.gated}
+              aspect={win.gated ? undefined : app.aspect}
+              animate={win.growing}
               bounds={bounds}
               onFocus={() => focus(win.id)}
               onClose={() => setWindows((ws) => ws.filter((w) => w.id !== win.id))}
@@ -267,6 +320,10 @@ function DesktopInner() {
       </main>
     </OsContext.Provider>
   );
+}
+
+function clampTo(v: number, min: number, max: number) {
+  return Math.min(Math.max(v, min), Math.max(min, max));
 }
 
 function Wallpaper() {

@@ -90,48 +90,39 @@ function PasswordForm({ what }: { what: string }) {
     }
   };
 
+  // Compact: one line of text and the field. The window grows to full size once unlocked.
   return (
-    <div className="flex h-full items-center justify-center bg-background p-6">
-      <form onSubmit={submit} className="flex w-full max-w-sm flex-col items-start gap-4">
-        <span className="flex size-12 items-center justify-center border bg-card text-flux-soft">
-          <Lock className="size-6" strokeWidth={1.75} />
-        </span>
-        <h2 className="bg-flux-soft px-2 pt-1.5 pb-1 font-heading text-2xl leading-none font-bold tracking-tight text-flux-ink">
-          Private
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Enter the password to open {what}. The same password unlocks every private file in Flux Hub.
-        </p>
-        <div className="flex w-full">
-          <input
-            type="password"
-            autoFocus
-            autoComplete="current-password"
-            aria-label="Password"
-            aria-invalid={wrong}
-            placeholder="Password"
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              setWrong(false);
-            }}
-            className={cn(
-              "h-10 min-w-0 flex-1 border bg-card px-3 text-sm outline-none placeholder:text-muted-foreground focus:border-flux-soft",
-              wrong && "border-destructive",
-            )}
-          />
-          <button
-            type="submit"
-            disabled={busy || !value}
-            className="flex h-10 items-center gap-1.5 bg-flux-soft px-4 font-heading text-sm font-bold text-flux-ink uppercase disabled:opacity-50"
-          >
-            {busy ? "…" : "Unlock"} <ArrowRight className="size-4" />
-          </button>
-        </div>
-        <p role="status" className="min-h-5 text-sm text-destructive">
-          {wrong ? "That password isn’t right." : ""}
-        </p>
-      </form>
-    </div>
+    <form onSubmit={submit} className="flex h-full flex-col justify-center gap-3 bg-background px-5 py-4">
+      <p role="status" className={cn("flex items-center gap-2 text-sm", wrong ? "text-destructive" : "text-muted-foreground")}>
+        <Lock className={cn("size-3.5 shrink-0", !wrong && "text-flux-soft")} strokeWidth={2.25} />
+        {wrong ? "That password isn’t right." : `Enter the password to open ${what}.`}
+      </p>
+      <div className="flex w-full">
+        <input
+          type="password"
+          autoFocus
+          autoComplete="current-password"
+          aria-label="Password"
+          aria-invalid={wrong}
+          placeholder="Password"
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setWrong(false);
+          }}
+          className={cn(
+            "h-10 min-w-0 flex-1 border bg-card px-3 text-sm outline-none placeholder:text-muted-foreground focus:border-flux-soft",
+            wrong && "border-destructive",
+          )}
+        />
+        <button
+          type="submit"
+          disabled={busy || !value}
+          className="flex h-10 items-center gap-1.5 bg-flux-soft px-4 font-heading text-sm font-bold text-flux-ink uppercase disabled:opacity-50"
+        >
+          {busy ? "…" : "Unlock"} <ArrowRight className="size-4" />
+        </button>
+      </div>
+    </form>
   );
 }

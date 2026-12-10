@@ -17,6 +17,11 @@ const MIN_W = 320;
 const MIN_H = 220;
 /** Fraction of the desktop left free on each side of a maximized window. */
 const MAXIMIZED_GAP = 0.02;
+/** How long a window takes to grow to full size after unlocking (ms). */
+export const GROW_MS = 320;
+const GROW_TRANSITION = ["left", "top", "width", "height"]
+  .map((p) => `${p} ${GROW_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`)
+  .join(", ");
 /** Space the window frame takes around its content: 1px borders, 36px title bar. */
 export const CHROME = { w: 2, h: 38 };
 
@@ -39,6 +44,10 @@ type Props = {
   maximizable?: boolean;
   /** Lock the content area to this ratio (w / h): resizing and maximizing keep it. */
   aspect?: number;
+  /** False hides the resize handle. */
+  resizable?: boolean;
+  /** Ease the next change of position/size (the window growing after unlocking). */
+  animate?: boolean;
   /** Area windows may move in. */
   bounds: { w: number; h: number };
   onFocus: () => void;
@@ -58,6 +67,8 @@ export function OsWindow({
   url,
   maximizable = true,
   aspect,
+  resizable = true,
+  animate,
   bounds,
   onFocus,
   onClose,
@@ -136,7 +147,14 @@ export function OsWindow({
       role="dialog"
       aria-label={title}
       onPointerDownCapture={onFocus}
-      style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: win.z }}
+      style={{
+        left: rect.x,
+        top: rect.y,
+        width: rect.w,
+        height: rect.h,
+        zIndex: win.z,
+        transition: animate ? GROW_TRANSITION : undefined,
+      }}
       className={cn(
         // Flat: solid fill, hard 1px edge, square corners, no blur or shadow
         "absolute flex flex-col overflow-hidden border bg-card text-card-foreground",
@@ -182,7 +200,7 @@ export function OsWindow({
         {embed && !focused && <div aria-hidden className="absolute inset-0" />}
       </div>
 
-      {!win.maximized && (
+      {!win.maximized && resizable && (
         <div
           aria-hidden
           onPointerDown={(e) => start(e, "resize")}
